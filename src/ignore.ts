@@ -94,7 +94,14 @@ export class Ignore implements IgnoreLike {
       }
       /* c8 ignore stop */
       const p = new Pattern(parsed, globParts, 0, this.platform)
-      const m = new Minimatch(p.globString(), this.mmopts)
+      // The first parse expanded the braces, so a `{` that is left
+      // was escaped in the pattern, as in `x\{a,b\}`, and is a
+      // literal character. Expand no braces in this parse, or the
+      // pattern matches `xa` and `xb` in place of `x{a,b}`.
+      const m = new Minimatch(p.globString(), {
+        ...this.mmopts,
+        nobrace: true,
+      })
       const children = globParts[globParts.length - 1] === '**'
       const absolute = p.isAbsolute()
       if (absolute) this.absolute.push(m)

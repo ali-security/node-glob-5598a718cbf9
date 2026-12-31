@@ -4,6 +4,7 @@
  *
  * @module
  */
+import { escape } from 'minimatch'
 import { Minipass } from 'minipass'
 import { Path } from 'path-scurry'
 import { Ignore, IgnoreLike } from './ignore.js'
@@ -232,8 +233,11 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     if (this.#ignored(e)) return
     // we know we have an ignore if this is false, but TS doesn't
     if (!this.includeChildMatches && this.#ignore?.add) {
-      const ign = `${e.relativePosix()}/**`
-      this.#ignore.add(ign)
+      // The path is a literal string, not a pattern.
+      // The Ignore class never parses with windowsPathsNoEscape, so a
+      // `\` is always an escape there.
+      const ign = escape(e.relativePosix(), { magicalBraces: true })
+      this.#ignore.add(`${ign}/**`)
     }
     const abs =
       this.opts.absolute === undefined ? absolute : this.opts.absolute

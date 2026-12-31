@@ -45,3 +45,24 @@ t.test('ignore impl must have an add() method', t => {
   )
   t.end()
 })
+
+t.test('magic characters in a matched path are literal', async t => {
+  const dir = () => ({ 'child.txt': '', sub: { 'deep.txt': '' } })
+  const names = ['!(y)', '#x', 'a[b]', 'ab', 'xy', 'x{y,z}', 'y']
+  const cwd = t.testdir(Object.fromEntries(names.map(n => [n, dir()])))
+  for (const windowsPathsNoEscape of [false, true]) {
+    for (const nobrace of [false, true]) {
+      const o: GlobOptionsWithFileTypesUnset = {
+        cwd,
+        posix: true,
+        includeChildMatches: false,
+        windowsPathsNoEscape,
+        nobrace,
+      }
+      const a = await glob('**/*', o)
+      const s = globSync('**/*', o)
+      t.strictSame(a.sort(), names)
+      t.strictSame(s.sort(), names)
+    }
+  }
+})
