@@ -288,7 +288,9 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
       this.onResume(() => this.walkCB2(target, patterns, processor, cb))
       return
     }
-    processor.processPatterns(target, patterns)
+    processor.processPatterns(target, patterns, p =>
+      this.#childrenIgnored(p),
+    )
 
     // done processing.  all of the above is sync, can be abstracted out.
     // subwalks is a map of paths to the entry filters they need
@@ -372,7 +374,9 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
       )
       return
     }
-    processor.processPatterns(target, patterns)
+    processor.processPatterns(target, patterns, p =>
+      this.#childrenIgnored(p),
+    )
 
     // done processing.  all of the above is sync, can be abstracted out.
     // subwalks is a map of paths to the entry filters they need

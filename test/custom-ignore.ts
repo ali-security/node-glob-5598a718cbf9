@@ -48,3 +48,57 @@ t.test('ignore symlink and abcdef directories', async t => {
     if (r === 'symlink' || r === 'basename') t.fail(r)
   }
 })
+
+// GHSA-w4g8-mp59-hhc3: a pattern can go into a directory by a root
+// or a literal portion, with no walk
+t.test('childrenIgnored stops literal portions of a pattern', async t => {
+  const ignore: IgnoreLike = {
+    childrenIgnored: (p: Path) => p.isNamed('abcdef'),
+  }
+  for (const [pattern, opts] of [
+    ['a/abcdef/*', {}],
+    ['a/abcdef/g', {}],
+    ['a/abcdef/g/h', {}],
+    ['a/abcdef/g/*', {}],
+    ['a/abcdef/**/h', {}],
+    ['a/abcdef/**', { nodir: true }],
+    ['a/b/../abcdef/*', {}],
+    ['a/{abcdef,nope}/*', {}],
+    ['/a/abcdef/*', { root: cwd }],
+    ['a/b/**/../../abcdef/*', {}],
+  ] as const) {
+    const o = { cwd, ignore, ...opts }
+    t.strictSame(globSync(pattern, o), [], pattern)
+    t.strictSame(await glob(pattern, o), [], pattern)
+  }
+})
+
+t.test('childrenIgnored does not ignore the directory itself', async t => {
+  const ignore: IgnoreLike = {
+    childrenIgnored: (p: Path) => p.isNamed('abcdef'),
+  }
+  const cases: [pattern: string, expect: string[]][] = [
+    ['a/abcdef', ['a/abcdef']],
+    ['a/abcdef/', ['a/abcdef']],
+    ['a/abcdef/.', ['a/abcdef']],
+    ['a/abcdef/**', ['a/abcdef']],
+    ['a/abcdef/../b', ['a/b']],
+    ['a/abcdef/../b/*', ['a/b/c']],
+    ['a/abcdef/**/../b', ['a/b']],
+    ['a/abcfed/*', ['a/abcfed/g']],
+  ]
+  for (const [pattern, expect] of cases) {
+    const o = { cwd, ignore, posix: true }
+    t.strictSame(globSync(pattern, o), expect, pattern)
+    t.strictSame(await glob(pattern, o), expect, pattern)
+  }
+})
+
+t.test('childrenIgnored stops a walk of the parent from **/..', async t => {
+  const ignore: IgnoreLike = {
+    childrenIgnored: (p: Path) => p.isNamed('a'),
+  }
+  const o = { cwd: cwd + '/a/b', ignore }
+  t.strictSame(globSync('**/../../abcdef/g', o), [])
+  t.strictSame(await glob('**/../../abcdef/g', o), [])
+})
