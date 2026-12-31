@@ -90,7 +90,7 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
   seen: Set<Path> = new Set<Path>()
   paused: boolean = false
   aborted: boolean = false
-  #onResume: (() => any)[] = []
+  #onResume: (() => unknown)[] = []
   #ignore?: IgnoreLike
   #sep: '\\' | '/'
   signal?: AbortSignal
@@ -134,6 +134,12 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     return !!this.#ignore?.childrenIgnored?.(path)
   }
 
+  // The signal has aborted, so an async call that comes back must
+  // do no more work.
+  #stopped(): boolean {
+    return !!this.signal?.aborted
+  }
+
   // backpressure mechanism
   pause() {
     this.paused = true
@@ -143,13 +149,12 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     if (this.signal?.aborted) return
     /* c8 ignore stop */
     this.paused = false
-    let fn: (() => any) | undefined = undefined
+    let fn: (() => unknown) | undefined = undefined
     while (!this.paused && (fn = this.#onResume.shift())) {
       fn()
     }
   }
-  onResume(fn: () => any) {
-    if (this.signal?.aborted) return
+  onResume(fn: () => unknown) {
     /* c8 ignore start */
     if (!this.paused) {
       fn()
@@ -166,13 +171,15 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     let rpc: Path | undefined
     if (this.opts.realpath) {
       rpc = e.realpathCached() || (await e.realpath())
-      if (!rpc) return undefined
+      if (!rpc || this.#stopped()) return undefined
       e = rpc
     }
     const needStat = e.isUnknown() || this.opts.stat
     const s = needStat ? await e.lstat() : e
+    if (this.#stopped()) return undefined
     if (this.opts.follow && this.opts.nodir && s?.isSymbolicLink()) {
       const target = await s.realpath()
+      if (this.#stopped()) return undefined
       /* c8 ignore start */
       if (target && (target.isUnknown() || this.opts.stat)) {
         await target.lstat()
@@ -249,7 +256,7 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
 
   async match(e: Path, absolute: boolean, ifDir: boolean): Promise<void> {
     const p = await this.matchCheck(e, ifDir)
-    if (p) this.matchFinish(p, absolute)
+    if (p && !this.#stopped()) this.matchFinish(p, absolute)
   }
 
   matchSync(e: Path, absolute: boolean, ifDir: boolean): void {
@@ -257,9 +264,9 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     if (p) this.matchFinish(p, absolute)
   }
 
-  walkCB(target: Path, patterns: Pattern[], cb: () => any) {
+  walkCB(target: Path, patterns: Pattern[], cb: () => unknown) {
     /* c8 ignore start */
-    if (this.signal?.aborted) cb()
+    if (this.signal?.aborted) return cb()
     /* c8 ignore stop */
     this.walkCB2(target, patterns, new Processor(this.opts), cb)
   }
@@ -268,10 +275,10 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     target: Path,
     patterns: Pattern[],
     processor: Processor,
-    cb: () => any,
+    cb: () => unknown,
   ) {
     if (this.#childrenIgnored(target)) return cb()
-    if (this.signal?.aborted) cb()
+    if (this.signal?.aborted) return cb()
     if (this.paused) {
       this.onResume(() => this.walkCB2(target, patterns, processor, cb))
       return
@@ -315,8 +322,10 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     target: Path,
     entries: Path[],
     processor: Processor,
-    cb: () => any,
+    cb: () => unknown,
   ) {
+    // the signal may have aborted while the readdir was in progress
+    if (this.signal?.aborted) return cb()
     processor = processor.filterEntries(target, entries)
 
     let tasks = 1
@@ -337,9 +346,9 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     next()
   }
 
-  walkCBSync(target: Path, patterns: Pattern[], cb: () => any) {
+  walkCBSync(target: Path, patterns: Pattern[], cb: () => unknown) {
     /* c8 ignore start */
-    if (this.signal?.aborted) cb()
+    if (this.signal?.aborted) return cb()
     /* c8 ignore stop */
     this.walkCB2Sync(target, patterns, new Processor(this.opts), cb)
   }
@@ -348,10 +357,10 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     target: Path,
     patterns: Pattern[],
     processor: Processor,
-    cb: () => any,
+    cb: () => unknown,
   ) {
     if (this.#childrenIgnored(target)) return cb()
-    if (this.signal?.aborted) cb()
+    if (this.signal?.aborted) return cb()
     if (this.paused) {
       this.onResume(() =>
         this.walkCB2Sync(target, patterns, processor, cb),
@@ -389,7 +398,7 @@ export abstract class GlobUtil<O extends GlobWalkerOpts = GlobWalkerOpts> {
     target: Path,
     entries: Path[],
     processor: Processor,
-    cb: () => any,
+    cb: () => unknown,
   ) {
     processor = processor.filterEntries(target, entries)
 
